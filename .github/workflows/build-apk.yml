@@ -47,9 +47,31 @@ jobs:
           ls -lh app/build/outputs/apk/release/
           echo "APK_OK=$(ls app/build/outputs/apk/release/*.apk | head -1)"
 
+      - name: 重命名安装包
+        run: |
+          VER="${{ github.event.inputs.version }}"
+          if [ -z "$VER" ]; then VER="1.0.0"; fi
+          mkdir -p out
+          cp app/build/outputs/apk/release/*.apk "out/XingYuBrowser-$VER.apk"
+          ls -lh out
+
       - uses: actions/upload-artifact@v4
         with:
           name: XingYuBrowser-apk
-          path: app/build/outputs/apk/release/*.apk
+          path: out/*.apk
           if-no-files-found: error
           retention-days: 30
+
+      - name: 发布 Release
+        if: github.ref == 'refs/heads/main'
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: v${{ github.event.inputs.version || '1.0.0' }}
+          name: 星宇浏览器 v${{ github.event.inputs.version || '1.0.0' }}
+          body: |
+            基于 Gecko 完整内核、界面 100% 自绘的开源 Android 浏览器。
+            安装包为 release 签名，支持 arm64-v8a 与 armeabi-v7a。
+          files: out/*.apk
+          generate_release_notes: true
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
