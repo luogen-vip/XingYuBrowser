@@ -1,0 +1,3 @@
+-keep class org.mozilla.geckoview.** { *; }
+-keep class com.luogen.xingyu.** { *; }
+-dontwarn org.mozilla.**
