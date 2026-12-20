@@ -4,7 +4,7 @@ plugins {
 
 android {
     namespace = "com.luogen.xingyu"
-    compileSdk = 34
+    compileSdk = 35
 
     defaultConfig {
         applicationId = "com.luogen.xingyu.browser"
@@ -59,7 +59,7 @@ android {
 }
 
 dependencies {
-    implementation("org.mozilla.geckoview:geckoview:162.0.20261214154921")
+    implementation("org.mozilla.geckoview:geckoview:140.0.20250707120347")
     implementation("androidx.recyclerview:recyclerview:1.3.2")
     implementation("androidx.documentfile:documentfile:1.0.1")
 }
