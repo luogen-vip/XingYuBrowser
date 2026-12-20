@@ -8,7 +8,7 @@ on:
       version:
         description: "版本号（写入 BuildConfig / Release 标题）"
         required: false
-        default: "1.0.3"
+        default: "1.0.4"
 
 permissions:
   contents: write
@@ -53,7 +53,7 @@ jobs:
       - name: 重命名安装包
         run: |
           VER="${{ github.event.inputs.version }}"
-          if [ -z "$VER" ]; then VER="1.0.3"; fi
+          if [ -z "$VER" ]; then VER="1.0.4"; fi
           mkdir -p out
           cp app/build/outputs/apk/release/*.apk "out/XingYuBrowser-$VER.apk"
           ls -lh out
@@ -69,8 +69,8 @@ jobs:
         if: github.ref == 'refs/heads/main'
         uses: softprops/action-gh-release@v2
         with:
-          tag_name: v${{ github.event.inputs.version || '1.0.3' }}
-          name: 星宇浏览器 v${{ github.event.inputs.version || '1.0.3' }}
+          tag_name: v${{ github.event.inputs.version || '1.0.4' }}
+          name: 星宇浏览器 v${{ github.event.inputs.version || '1.0.4' }}
           body: |
             基于 Gecko 完整内核、界面 100% 自绘的开源 Android 浏览器。
             安装包为 release 签名，支持 arm64-v8a 与 armeabi-v7a。

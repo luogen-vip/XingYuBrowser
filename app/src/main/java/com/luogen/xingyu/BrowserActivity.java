@@ -2407,7 +2407,7 @@ public class BrowserActivity extends BaseActivity {
         applyAddrPosition();
         if (home != null) {
             home.refreshProfile();
-            home.refreshWeather(true);
+            home.refreshWeather(false);
         }
         if (!Tabs.list.isEmpty() && shownTab != Tabs.current) {
             selectTab(Tabs.current);

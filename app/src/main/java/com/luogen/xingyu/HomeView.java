@@ -48,6 +48,7 @@ public final class HomeView extends LinearLayout {
     private boolean weatherLoading;
     private long weatherAt;
     private String weatherCache;
+    private String weatherCity;
 
     public HomeView(Context c, Callbacks cb) {
         super(c);
@@ -152,7 +153,7 @@ public final class HomeView extends LinearLayout {
         recentBox.setOrientation(VERTICAL);
         addView(recentBox, new LinearLayout.LayoutParams(-1, -2));
 
-        TextView foot = Ui.text(c, "星宇浏览器 1.0.3 · Gecko 140", 9.5f, Ui.sub(c), false);
+        TextView foot = Ui.text(c, "星宇浏览器 1.0.4 · Gecko 140", 9.5f, Ui.sub(c), false);
         foot.setPadding(0, Ui.dp(c, 30), 0, 0);
         foot.setAlpha(0.6f);
         addView(foot);
@@ -201,6 +202,14 @@ public final class HomeView extends LinearLayout {
             return;
         }
         weatherChip.setVisibility(VISIBLE);
+        String city = Prefs.weatherCity(c);
+        if (!TextUtils.equals(city, weatherCity)) {
+            // 城市改了：旧天气立即作废，强制重新抓取
+            weatherCity = city;
+            weatherCache = null;
+            weatherAt = 0;
+            force = true;
+        }
         if (!TextUtils.isEmpty(weatherCache)) {
             weatherText.setText(weatherCache);
         } else {
@@ -218,7 +227,7 @@ public final class HomeView extends LinearLayout {
                     weatherCache = w;
                     weatherAt = System.currentTimeMillis();
                     weatherText.setText(w);
-                } else {
+                } else if (TextUtils.isEmpty(weatherCache)) {
                     weatherText.setText(T.t(getContext(), "天气获取失败 · 点此重试"));
                 }
                 weatherChip.setVisibility(VISIBLE);

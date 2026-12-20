@@ -32,7 +32,7 @@ public class SettingsActivity extends BaseActivity {
     private static final int REQ_TREE = 5003;
     private static final int REQ_RESTORE = 5004;
 
-    public static final String VERSION = "1.0.3";
+    public static final String VERSION = "1.0.4";
     public static final String REPO = "https://github.com/luogen-vip/XingYuBrowser";
 
     private LinearLayout content;
