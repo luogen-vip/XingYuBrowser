@@ -3,6 +3,7 @@ package com.luogen.xingyu;
 import com.luogen.xingyu.Ui.IconView;
 
 import android.content.Context;
+import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
@@ -68,6 +69,12 @@ public final class HomeView extends LinearLayout {
                 photo.setVisibility(VISIBLE);
             }
         }
+        avatarWrap.setOnClickListener(v -> {
+            try {
+                c.startActivity(new Intent(c, SettingsActivity.class));
+            } catch (Throwable ignore) {
+            }
+        });
         top.addView(avatarWrap);
 
         LinearLayout hello = new LinearLayout(c);
@@ -240,7 +247,7 @@ public final class HomeView extends LinearLayout {
         int sz = Ui.dp(c, 46);
         box.setLayoutParams(new LinearLayout.LayoutParams(sz, sz));
         box.setBackground(Ui.round(Ui.pill(c), Ui.dp(c, 14)));
-        FaviconView fav = new FaviconView(c, 22);
+        FaviconView fav = new FaviconView(c, 27);
         box.addView(fav, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
         fav.setPage(q.url);
         cell.addView(box);

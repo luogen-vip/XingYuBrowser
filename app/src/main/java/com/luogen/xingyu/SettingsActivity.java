@@ -32,7 +32,7 @@ public class SettingsActivity extends BaseActivity {
     private static final int REQ_TREE = 5003;
     private static final int REQ_RESTORE = 5004;
 
-    public static final String VERSION = "1.0.0";
+    public static final String VERSION = "1.0.1";
     public static final String REPO = "https://github.com/luogen-vip/XingYuBrowser";
 
     private LinearLayout content;
@@ -360,7 +360,8 @@ public class SettingsActivity extends BaseActivity {
 
     private void section(String title) {
         content.addView(Ui.sectionTitle(this, title));
-        FrameLayout card = Ui.cardWrap(this);
+        LinearLayout card = Ui.col(this);
+        card.setBackground(Ui.round(Ui.card(this), Ui.dp(this, 16)));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(-1, -2);
         lp.setMargins(Ui.dp(this, 14), 0, Ui.dp(this, 14), 0);
         card.setLayoutParams(lp);
@@ -368,16 +369,16 @@ public class SettingsActivity extends BaseActivity {
         content.setTag(card);
     }
 
-    private FrameLayout currentCard() {
+    private LinearLayout currentCard() {
         Object tag = content.getTag();
-        return tag instanceof FrameLayout ? (FrameLayout) tag : null;
+        return tag instanceof LinearLayout ? (LinearLayout) tag : null;
     }
 
     private void switchRow(String icon, String title, String sub, boolean checked,
                            Ui.OnChanged changed) {
         Ui.XySwitch sw = new Ui.XySwitch(this, checked);
         sw.setOnChanged(changed);
-        FrameLayout card = currentCard();
+        LinearLayout card = currentCard();
         if (card != null) {
             if (card.getChildCount() > 0) card.addView(Ui.divider(this));
             card.addView(Ui.settingRow(this, icon, title, sub, sw, null));
@@ -389,7 +390,7 @@ public class SettingsActivity extends BaseActivity {
         right.setSingleLine(true);
         right.setEllipsize(TextUtils.TruncateAt.END);
         right.setMaxWidth(Ui.dp(this, 150));
-        FrameLayout card = currentCard();
+        LinearLayout card = currentCard();
         if (card == null) return;
         if (card.getChildCount() > 0) card.addView(Ui.divider(this));
         card.addView(Ui.settingRow(this, icon, title, sub, right,
@@ -397,7 +398,7 @@ public class SettingsActivity extends BaseActivity {
     }
 
     private void actionRow(String icon, String title, String sub, Runnable click) {
-        FrameLayout card = currentCard();
+        LinearLayout card = currentCard();
         if (card == null) return;
         if (card.getChildCount() > 0) card.addView(Ui.divider(this));
         card.addView(Ui.settingRow(this, icon, title, sub,

@@ -200,8 +200,8 @@ public class BrowserActivity extends BaseActivity {
         addrPill.setPadding(Ui.dp(this, 8), 0, Ui.dp(this, 4), 0);
 
         secBtn = new FrameLayout(this);
-        secBtn.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 28), Ui.dp(this, 28)));
-        secBtn.setBackground(Ui.ripple(this, Color.TRANSPARENT, Ui.dp(this, 14)));
+        secBtn.setLayoutParams(new LinearLayout.LayoutParams(Ui.dp(this, 34), Ui.dp(this, 34)));
+        secBtn.setBackground(Ui.ripple(this, Color.TRANSPARENT, Ui.dp(this, 17)));
         setSecIcon("globe", Ui.sub(this));
         addrPill.addView(secBtn);
 
@@ -336,7 +336,17 @@ public class BrowserActivity extends BaseActivity {
         TextView retry = Ui.textButton(this, T.t(this, "重试"), true, v -> {
             errWrap.setVisibility(View.GONE);
             Tabs.Tab t = Tabs.cur();
-            if (t != null && t.session != null) t.session.reload();
+            if (t == null) return;
+            if (t.session == null) {
+                GeckoSession fresh = sessionFor(t);
+                gv.setSession(fresh);
+                fresh.setActive(true);
+                fresh.setFocused(true);
+                if (!TextUtils.isEmpty(t.url)) fresh.loadUri(t.url);
+            } else {
+                t.session.reload();
+            }
+            prog.setFraction(0.05f);
         });
         TextView back = Ui.textButton(this, T.t(this, "返回"), false, v -> {
             errWrap.setVisibility(View.GONE);
@@ -373,11 +383,11 @@ public class BrowserActivity extends BaseActivity {
         tabsBtn = Ui.badgeButton(this, "tabs", 18, Ui.text(this), v -> openTabs(), null);
         FrameLayout menuBtn = Ui.iconButton(this, "more", 18, Ui.text(this), v -> showMenu());
 
-        tools.addView(cell(backBtn), new LinearLayout.LayoutParams(0, Ui.dp(this, 50), 1f));
-        tools.addView(cell(fwdBtn), new LinearLayout.LayoutParams(0, Ui.dp(this, 50), 1f));
-        tools.addView(cell(homeBtn), new LinearLayout.LayoutParams(0, Ui.dp(this, 50), 1f));
-        tools.addView(cell(tabsBtn), new LinearLayout.LayoutParams(0, Ui.dp(this, 50), 1f));
-        tools.addView(cell(menuBtn), new LinearLayout.LayoutParams(0, Ui.dp(this, 50), 1f));
+        tools.addView(cell(backBtn), new LinearLayout.LayoutParams(0, Ui.dp(this, 54), 1f));
+        tools.addView(cell(fwdBtn), new LinearLayout.LayoutParams(0, Ui.dp(this, 54), 1f));
+        tools.addView(cell(homeBtn), new LinearLayout.LayoutParams(0, Ui.dp(this, 54), 1f));
+        tools.addView(cell(tabsBtn), new LinearLayout.LayoutParams(0, Ui.dp(this, 54), 1f));
+        tools.addView(cell(menuBtn), new LinearLayout.LayoutParams(0, Ui.dp(this, 54), 1f));
         bottomBar.addView(tools, new LinearLayout.LayoutParams(-1, -2));
 
         applyNavPadding(bottomBar);
@@ -388,6 +398,9 @@ public class BrowserActivity extends BaseActivity {
     private FrameLayout cell(View v) {
         FrameLayout f = new FrameLayout(this);
         f.addView(v, new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
+        f.setBackground(new android.graphics.drawable.RippleDrawable(
+                android.content.res.ColorStateList.valueOf(0x12000000), null, null));
+        f.setOnClickListener(x -> v.performClick());
         return f;
     }
 
@@ -562,7 +575,7 @@ public class BrowserActivity extends BaseActivity {
 
     private void setSecIcon(String name, int color) {
         secBtn.removeAllViews();
-        secBtn.addView(new IconView(this, name, 14, color),
+        secBtn.addView(new IconView(this, name, 17, color),
                 new FrameLayout.LayoutParams(-2, -2, Gravity.CENTER));
     }
 
@@ -849,9 +862,9 @@ public class BrowserActivity extends BaseActivity {
                                      Boolean hasUserGesture) {
             Tabs.Tab t = tabOf(session);
             if (t == null) return;
-            t.url = url == null ? "" : url;
+            boolean blank = TextUtils.isEmpty(url) || "about:blank".equals(url);
+            t.url = blank ? "" : url;
             if (session == gv.getSession()) {
-                boolean blank = TextUtils.isEmpty(url) || "about:blank".equals(url);
                 homeWrap.setVisibility(blank ? View.VISIBLE : View.GONE);
                 if (blank) home.refresh();
                 updateAddress();
@@ -888,6 +901,15 @@ public class BrowserActivity extends BaseActivity {
                     toast(T.t(BrowserActivity.this, "没有可打开该链接的应用"));
                 }
                 return GeckoResult.deny();
+            }
+            if (req.hasUserGesture && !req.isRedirect
+                    && (uri.startsWith("http://") || uri.startsWith("https://"))) {
+                String mm = ViewerActivity.guessMime(uri);
+                if (mm.startsWith("image/") || mm.startsWith("video/")
+                        || mm.startsWith("audio/")) {
+                    openViewer(uri, mm);
+                    return GeckoResult.deny();
+                }
             }
             String reason = Shield.check(uri);
             if (reason != null) {
@@ -1028,16 +1050,28 @@ public class BrowserActivity extends BaseActivity {
         @Override
         public void onCrash(GeckoSession session) {
             if (session == gv.getSession()) {
+                Tabs.Tab tb = tabOf(session);
+                if (tb != null) tb.session = null;
+                try {
+                    session.close();
+                } catch (Throwable ignore) {
+                }
                 showError(T.t(BrowserActivity.this, "页面崩溃了"),
-                        T.t(BrowserActivity.this, "渲染进程异常退出，可以重新加载。"));
+                        T.t(BrowserActivity.this, "渲染进程异常退出，点重试可恢复。"));
             }
         }
 
         @Override
         public void onKill(GeckoSession session) {
             if (session == gv.getSession()) {
+                Tabs.Tab tb = tabOf(session);
+                if (tb != null) tb.session = null;
+                try {
+                    session.close();
+                } catch (Throwable ignore) {
+                }
                 showError(T.t(BrowserActivity.this, "页面被系统回收"),
-                        T.t(BrowserActivity.this, "内存不足，页面已停止。"));
+                        T.t(BrowserActivity.this, "内存不足，点重试可恢复。"));
             }
         }
     };
@@ -1714,9 +1748,14 @@ public class BrowserActivity extends BaseActivity {
         items.add(new Ui.SheetItem(T.t(this, "书签"), "bookmark", () -> openLists(ListsActivity.MODE_MARKS), Ui.accent(this)));
         items.add(new Ui.SheetItem(T.t(this, "历史"), "history", () -> openLists(ListsActivity.MODE_HISTORY), Ui.accent(this)));
         items.add(new Ui.SheetItem(T.t(this, "下载"), "download", () -> openLists(ListsActivity.MODE_DOWNLOADS), Ui.accent(this)));
-        items.add(new Ui.SheetItem(T.t(this, "密码"), "user", () -> openLists(ListsActivity.MODE_LOGINS), Ui.accent(this)));
+        items.add(new Ui.SheetItem(T.t(this, "分享"), "share", this::sharePage, Ui.accent(this)));
         items.add(new Ui.SheetItem(T.t(this, "设置"), "settings", () -> startActivity(new Intent(this, SettingsActivity.class)), Ui.accent(this)));
-        items.add(new Ui.SheetItem(T.t(this, "分享"), "share", this::sharePage, 0));
+        items.add(new Ui.SheetItem(T.t(this, "更多工具"), "more", this::showMoreMenu, 0));
+        Ui.sheet(this, null, null, items);
+    }
+
+    private void showMoreMenu() {
+        List<Ui.SheetItem> items = new ArrayList<>();
         items.add(new Ui.SheetItem(T.t(this, "复制链接"), "copy", () -> copy(currentUrl()), 0));
         items.add(new Ui.SheetItem(T.t(this, "保存 PDF"), "file", this::savePdf, 0));
         items.add(new Ui.SheetItem(T.t(this, "查看源码"), "code", this::viewSource, 0));
@@ -1726,7 +1765,8 @@ public class BrowserActivity extends BaseActivity {
         items.add(new Ui.SheetItem(T.t(this, "悬浮窗"), "pip", this::enterPip, 0));
         items.add(new Ui.SheetItem(T.t(this, "拦截统计"), "shield", this::showBlockStats, 0));
         items.add(new Ui.SheetItem(T.t(this, "网页通知"), "globe", this::showWebNotifications, 0));
-        Ui.sheet(this, null, null, items);
+        items.add(new Ui.SheetItem(T.t(this, "密码库"), "user", () -> openLists(ListsActivity.MODE_LOGINS), 0));
+        Ui.sheet(this, T.t(this, "更多工具"), T.t(this, "页面工具都在这里"), items);
     }
 
     private void openLists(int mode) {
@@ -1822,6 +1862,19 @@ public class BrowserActivity extends BaseActivity {
         toast(T.t(this, "已在后台打开"));
     }
 
+    private void openViewer(String url, String mime) {
+        Intent i = new Intent(this, ViewerActivity.class);
+        i.putExtra(ViewerActivity.EXTRA_URL, url);
+        i.putExtra(ViewerActivity.EXTRA_MIME, mime);
+        i.putExtra("referer", currentUrl());
+        i.addFlags(Intent.FLAG_ACTIVITY_SINGLE_TOP);
+        try {
+            startActivity(i);
+        } catch (Throwable t) {
+            toast(T.t(this, "无法打开预览"));
+        }
+    }
+
     private void savePdf() {
         final Tabs.Tab t = Tabs.cur();
         if (t == null || t.session == null) {
@@ -1829,12 +1882,12 @@ public class BrowserActivity extends BaseActivity {
             return;
         }
         final String name = Hosts.safeName(TextUtils.isEmpty(t.title) ? "页面" : t.title) + ".pdf";
-        t.session.getPdfFileSaver().save().accept(response -> {
-            if (response == null || response.body == null) {
+        toast(T.t(this, "正在生成 PDF…"));
+        t.session.saveAsPdf().accept(in -> {
+            if (in == null) {
                 runOnUiThread(() -> toast(T.t(BrowserActivity.this, "保存失败")));
                 return;
             }
-            final InputStream in = response.body;
             App.io.execute(() -> {
                 try {
                     File f = Files.uniqueFile(Files.downloadsDir(BrowserActivity.this), name);
@@ -1845,12 +1898,12 @@ public class BrowserActivity extends BaseActivity {
                     os.close();
                     in.close();
                     runOnUiThread(() -> {
-                        toast(T.t(BrowserActivity.this, "已保存 PDF"));
+                        toast(T.t(BrowserActivity.this, "已保存到下载目录"));
                         Notify.downloadDone(BrowserActivity.this, 2, name, f.getAbsolutePath(),
                                 "application/pdf", null);
                     });
                 } catch (Throwable e) {
-                    runOnUiThread(() -> toast(T.t(BrowserActivity.this, "保存失败")));
+                    runOnUiThread(() -> toast(T.t(BrowserActivity.this, "保存失败：") + e));
                 }
             });
         });
@@ -2080,16 +2133,26 @@ public class BrowserActivity extends BaseActivity {
             disableSplit();
             return;
         }
+        if (isHomeVisible()) {
+            exitApp();
+            return;
+        }
         if (canBack) {
             goBack();
             return;
         }
-        if (Tabs.list.size() > 1) {
-            closeCurrentTab();
-            return;
-        }
+        // 已是当前标签的第一页：先回首页，再按一次才退出
+        homeShow();
+    }
+
+    private boolean isHomeVisible() {
+        return homeWrap != null && homeWrap.getVisibility() == View.VISIBLE;
+    }
+
+    private void exitApp() {
         if ("ask".equals(Prefs.exitMode(this))) {
-            Ui.confirm(this, T.t(this, "退出浏览器？"), T.t(this, "当前只有一个标签页。"), this::finish);
+            Ui.confirm(this, T.t(this, "退出浏览器？"), T.t(this, "已回到首页，再次返回将关闭应用。"),
+                    this::finish);
         } else {
             finish();
         }
@@ -2280,26 +2343,47 @@ public class BrowserActivity extends BaseActivity {
         private boolean ready;
         private String pending;
         private final Context ctx;
+        private final Context ui;
 
         TextToSpeechHolder(Context c) {
+            ui = c;
             ctx = c.getApplicationContext();
         }
 
         void speak(String text) {
             pending = text;
             if (ready && engine != null) {
-                engine.speak(text, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "xy");
+                startSpeak();
                 return;
             }
-            engine = new android.speech.tts.TextToSpeech(ctx, status -> {
-                ready = status == android.speech.tts.TextToSpeech.SUCCESS;
-                if (ready && engine != null) {
-                    engine.setLanguage(Locale.getDefault());
-                    if (!TextUtils.isEmpty(pending)) {
-                        engine.speak(pending, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "xy");
+            if (engine == null) {
+                final android.speech.tts.TextToSpeech[] ref = new android.speech.tts.TextToSpeech[1];
+                ref[0] = new android.speech.tts.TextToSpeech(ctx, status -> {
+                    engine = ref[0];
+                    ready = status == android.speech.tts.TextToSpeech.SUCCESS && engine != null;
+                    if (ready) {
+                        int r = engine.setLanguage(Locale.CHINA);
+                        if (r == android.speech.tts.TextToSpeech.LANG_MISSING_DATA
+                                || r == android.speech.tts.TextToSpeech.LANG_NOT_SUPPORTED) {
+                            engine.setLanguage(Locale.getDefault());
+                        }
+                        startSpeak();
+                    } else {
+                        Ui.toast(ui, T.t(ui, "系统缺少语音引擎"));
                     }
-                }
-            });
+                });
+                engine = ref[0];
+            } else {
+                startSpeak();
+            }
+        }
+
+        private void startSpeak() {
+            if (engine == null || TextUtils.isEmpty(pending)) return;
+            try {
+                engine.speak(pending, android.speech.tts.TextToSpeech.QUEUE_FLUSH, null, "xy");
+            } catch (Throwable ignore) {
+            }
         }
 
         void stop() {
@@ -2315,4 +2399,5 @@ public class BrowserActivity extends BaseActivity {
             ready = false;
         }
     }
+
 }

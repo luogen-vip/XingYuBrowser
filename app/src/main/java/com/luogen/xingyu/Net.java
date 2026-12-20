@@ -38,6 +38,56 @@ public final class Net {
         }
     }
 
+    /** 下载二进制到文件（内置图片/视频查看器用）。 */
+    public static boolean downloadTo(Context c, String url, java.io.File out, String referer) {
+        HttpURLConnection con = null;
+        try {
+            con = (HttpURLConnection) new URL(url).openConnection();
+            con.setConnectTimeout(15000);
+            con.setReadTimeout(30000);
+            con.setInstanceFollowRedirects(true);
+            con.setRequestProperty("User-Agent", UserAgent.value(c));
+            con.setRequestProperty("Accept", "*/*");
+            if (referer != null) con.setRequestProperty("Referer", referer);
+            int code = con.getResponseCode();
+            if (code < 200 || code >= 300) return false;
+            java.io.File dir = out.getParentFile();
+            if (dir != null && !dir.exists()) dir.mkdirs();
+            InputStream in = con.getInputStream();
+            java.io.FileOutputStream os = new java.io.FileOutputStream(out);
+            byte[] buf = new byte[16384];
+            int r;
+            while ((r = in.read(buf)) > 0) os.write(buf, 0, r);
+            os.close();
+            in.close();
+            return out.length() > 0;
+        } catch (Throwable t) {
+            return false;
+        } finally {
+            if (con != null) con.disconnect();
+        }
+    }
+
+    public static Bitmap bitmap(Context c, String url, int maxPx) {
+        java.io.File tmp = new java.io.File(c.getCacheDir(), "bm-" + Integer.toHexString(url.hashCode()) + ".img");
+        if (!tmp.exists() || tmp.length() == 0) {
+            if (!downloadTo(c, url, tmp, null)) return null;
+        }
+        try {
+            BitmapFactory.Options o = new BitmapFactory.Options();
+            o.inJustDecodeBounds = true;
+            BitmapFactory.decodeFile(tmp.getAbsolutePath(), o);
+            int sample = 1;
+            int max = Math.max(o.outWidth, o.outHeight);
+            while (max / sample > maxPx) sample *= 2;
+            BitmapFactory.Options o2 = new BitmapFactory.Options();
+            o2.inSampleSize = sample;
+            return BitmapFactory.decodeFile(tmp.getAbsolutePath(), o2);
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
     public static Bitmap bitmap(Context c, String url) {
         HttpURLConnection con = null;
         try {

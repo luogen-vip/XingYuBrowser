@@ -183,7 +183,9 @@ public final class Prefs {
     }
 
     public static String profileName(Context c) {
-        return sp(c).getString("profile_name", T.t(c, "未登录"));
+        String v = sp(c).getString("profile_name", "");
+        if (v == null) return "";
+        return v.equals(T.t(c, "未登录")) ? "" : v;
     }
 
     public static void setProfileName(Context c, String v) {

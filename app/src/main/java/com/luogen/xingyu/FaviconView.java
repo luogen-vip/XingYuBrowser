@@ -31,7 +31,8 @@ public final class FaviconView extends FrameLayout {
         letter.setSingleLine(true);
         addView(letter, new FrameLayout.LayoutParams(-1, -1));
         icon = new ImageView(c);
-        icon.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        icon.setScaleType(ImageView.ScaleType.FIT_CENTER);
+        icon.setPadding(Ui.dp(c, 1.5f), Ui.dp(c, 1.5f), Ui.dp(c, 1.5f), Ui.dp(c, 1.5f));
         icon.setVisibility(INVISIBLE);
         addView(icon, new FrameLayout.LayoutParams(-1, -1));
         setBackground(Ui.round(0xFF3B6FE0, Ui.dp(c, 6)));

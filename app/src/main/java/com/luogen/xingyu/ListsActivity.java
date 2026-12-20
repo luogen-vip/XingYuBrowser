@@ -459,11 +459,10 @@ public class ListsActivity extends BaseActivity {
             case Db.DL_RUNNING: {
                 int pct = d.size > 0 ? (int) (d.done * 100 / d.size) : 0;
                 return T.t(this, "下载中 ") + pct + "% · " + Hosts.humanSize(d.done)
-                        + "/" + (d.size > 0 ? Hosts.humanSize(d.size) : T.t(this, "未知"));
+                        + " / " + (d.size > 0 ? Hosts.humanSize(d.size) : T.t(this, "未知"));
             }
             case Db.DL_DONE:
-                return T.t(this, "已完成") + " · " + Hosts.humanSize(d.done
-                        + (d.size > d.done ? 0 : 0)) + " · " + Hosts.guessMime(d.name);
+                return T.t(this, "已完成") + " · " + Hosts.humanSize(d.done);
             case Db.DL_FAILED:
                 return T.t(this, "下载失败") + (TextUtils.isEmpty(d.path) ? "" : " · " + d.path);
             case Db.DL_PAUSED:

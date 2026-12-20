@@ -678,6 +678,18 @@ public final class Ui {
                     path.close();
                     cv.drawPath(path, paint);
                     break;
+                case "android":
+                    drawRoundRect(cv, 5.4f * u, 8.6f * u, 18.6f * u, 17.2f * u, 3f * u);
+                    path.moveTo(9.2f * u, 8.6f * u);
+                    path.lineTo(7.8f * u, 5.6f * u);
+                    path.moveTo(14.8f * u, 8.6f * u);
+                    path.lineTo(16.2f * u, 5.6f * u);
+                    cv.drawPath(path, paint);
+                    paint.setStyle(Paint.Style.FILL);
+                    cv.drawCircle(9.8f * u, 12.4f * u, 1.15f * u, paint);
+                    cv.drawCircle(14.2f * u, 12.4f * u, 1.15f * u, paint);
+                    cv.drawRoundRect(9.2f * u, 15.2f * u, 14.8f * u, 15.9f * u, 0.35f * u, 0.35f * u, paint);
+                    break;
                 default:
                     cv.drawCircle(12 * u, 12 * u, 8 * u, paint);
                     break;
@@ -1023,8 +1035,8 @@ public final class Ui {
                 toast(c, item.label + "：" + T.t(c, "暂不可用"));
                 return;
             }
-            if (item.action != null) item.action.run();
             if (dismiss != null) dismiss.run();
+            if (item.action != null) item.action.run();
         });
         return cell;
     }
@@ -1246,8 +1258,17 @@ public final class Ui {
         FrameLayout box = new FrameLayout(c);
         int size = dp(c, 40);
         box.setLayoutParams(new LinearLayout.LayoutParams(size, size));
+        String e = ext == null ? "" : ext.toLowerCase();
+        if ("apk".equals(e)) {
+            box.setBackground(round(0xFF2FA84F, dp(c, 11)));
+            IconView droid = new IconView(c, "android", 22, 0xFFFFFFFF);
+            FrameLayout.LayoutParams dlp = new FrameLayout.LayoutParams(dp(c, 22), dp(c, 22));
+            dlp.gravity = Gravity.CENTER;
+            box.addView(droid, dlp);
+            return box;
+        }
         box.setBackground(round(color, dp(c, 11)));
-        TextView tv = text(c, ext, 10.5f, 0xFFFFFFFF, true);
+        TextView tv = text(c, e.isEmpty() ? "file" : e, 10.5f, 0xFFFFFFFF, true);
         tv.setGravity(Gravity.CENTER);
         FrameLayout.LayoutParams lp = new FrameLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
