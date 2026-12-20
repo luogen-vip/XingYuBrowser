@@ -32,6 +32,19 @@ public final class Prefs {
         sp(c).edit().putString("theme", v).apply();
     }
 
+    /**
+     * 界面外观版本号：主题 / 语言 / 字体 / 字号发生变化时自增。
+     * 所有已打开的页面在 onResume 发现版本变化后立即重建界面，
+     * 不需要杀进程，也不会丢失正在浏览的标签（浏览器会保留内核会话）。
+     */
+    public static int uiEpoch(Context c) {
+        return sp(c).getInt("ui_epoch", 0);
+    }
+
+    public static void bumpUiEpoch(Context c) {
+        sp(c).edit().putInt("ui_epoch", uiEpoch(c) + 1).apply();
+    }
+
     /** top / bottom */
     public static String addrPos(Context c) {
         return sp(c).getString("addr_pos", "top");

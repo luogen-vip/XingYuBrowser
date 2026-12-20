@@ -965,18 +965,60 @@ public final class Ui {
     }
 
     public static void sheet(BaseActivity a, String title, String subtitle, List<SheetItem> items) {
+        sheet(a, title, subtitle, items, null);
+    }
+
+    public static void sheet(BaseActivity a, String title, String subtitle, List<SheetItem> items,
+                            Runnable onBack) {
         Context c = a;
         LinearLayout box = col(c);
         box.setBackground(round(card(c), dp(c, 22)));
         box.setPadding(dp(c, 10), dp(c, 8), dp(c, 10), dp(c, 20));
 
+        // 顶部横杠：既是视觉抓手，也支持向下拖动关闭（不再只能按系统返回）
+        FrameLayout handleBox = new FrameLayout(c);
+        handleBox.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(c, 26)));
         View handle = new View(c);
         handle.setBackground(round(isDark(c) ? 0x33FFFFFF : 0x22000000, dp(c, 2)));
-        LinearLayout.LayoutParams hlp = new LinearLayout.LayoutParams(dp(c, 34), dp(c, 4));
-        hlp.gravity = Gravity.CENTER_HORIZONTAL;
-        hlp.topMargin = dp(c, 6);
-        hlp.bottomMargin = dp(c, 10);
-        box.addView(handle, hlp);
+        FrameLayout.LayoutParams hlp = new FrameLayout.LayoutParams(dp(c, 34), dp(c, 4));
+        hlp.gravity = Gravity.CENTER;
+        handleBox.addView(handle, hlp);
+        box.addView(handleBox);
+
+        Dialog[] dialogRef = new Dialog[1];
+        float[] downY = new float[1];
+        float[] downX = new float[1];
+        handleBox.setOnTouchListener((v, e) -> {
+            switch (e.getActionMasked()) {
+                case MotionEvent.ACTION_DOWN:
+                    downY[0] = e.getRawY();
+                    downX[0] = e.getRawX();
+                    return true;
+                case MotionEvent.ACTION_MOVE: {
+                    float dy = e.getRawY() - downY[0];
+                    float dx = Math.abs(e.getRawX() - downX[0]);
+                    if (dy > dp(c, 4) && dy > dx) {
+                        box.setTranslationY(dy);
+                    }
+                    return true;
+                }
+                case MotionEvent.ACTION_UP:
+                case MotionEvent.ACTION_CANCEL: {
+                    float dy = box.getTranslationY();
+                    if (dy > dp(c, 78) && dialogRef[0] != null) {
+                        box.animate().translationY(box.getHeight() + dp(c, 40)).alpha(0f)
+                                .setDuration(170).withEndAction(() -> {
+                                    if (dialogRef[0] != null) dialogRef[0].dismiss();
+                                }).start();
+                    } else {
+                        box.animate().translationY(0f).alpha(1f).setDuration(150).start();
+                    }
+                    return true;
+                }
+            }
+            return false;
+        });
 
         if (!TextUtils.isEmpty(title)) {
             TextView t = text(c, title, 17f, text(c), true);
@@ -1008,7 +1050,10 @@ public final class Ui {
         sv.setFillViewport(true);
         sv.addView(box);
         Dialog d = baseDialog(c, sv, true);
+        d.setCanceledOnTouchOutside(true);
+        dialogRef[0] = d;
         a.showCustomDialog(d);
+        if (onBack != null) a.setSheetBack(onBack);
     }
 
     private static View sheetCell(Context c, SheetItem item, Runnable dismiss) {
@@ -1019,15 +1064,18 @@ public final class Ui {
         FrameLayout circle = new FrameLayout(c);
         int sz = dp(c, 46);
         circle.setLayoutParams(new LinearLayout.LayoutParams(sz, sz));
-        circle.setBackground(round(item.tint != 0 ? item.tint : pill(c), dp(c, 14)));
-        IconView iv = new IconView(c, item.icon, 22, item.tint != 0 ? 0xFF333333 : (isDark(c) ? 0xFFDCE2EC : 0xFF2A2F3A));
+        // 所有菜单统一使用中性底色，不用高饱和强调色，避免一格格蓝色按钮显得突兀
+        circle.setBackground(round(pill(c), dp(c, 14)));
+        IconView iv = new IconView(c, item.icon, 22, isDark(c) ? 0xFFDCE2EC : 0xFF2A2F3A);
         FrameLayout.LayoutParams ilp = new FrameLayout.LayoutParams(dp(c, 22), dp(c, 22));
         ilp.gravity = Gravity.CENTER;
         circle.addView(iv, ilp);
         cell.addView(circle);
         TextView tv = text(c, item.label, 12f, item.enabled ? text(c) : sub(c), false);
         tv.setGravity(Gravity.CENTER);
-        tv.setMaxLines(2);
+        tv.setSingleLine(true);
+        tv.setMaxLines(1);
+        tv.setAutoSizeTextTypeUniformWithConfiguration(9, 12, 1, TypedValue.COMPLEX_UNIT_SP);
         tv.setPadding(0, dp(c, 6), 0, 0);
         cell.addView(tv);
         cell.setOnClickListener(v -> {

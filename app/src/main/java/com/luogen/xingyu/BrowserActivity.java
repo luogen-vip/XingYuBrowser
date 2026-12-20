@@ -11,12 +11,14 @@ import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.graphics.Color;
 import android.graphics.Typeface;
+import android.media.AudioManager;
 import android.net.ConnectivityManager;
 import android.net.Network;
 import android.net.NetworkCapabilities;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.SystemClock;
 import android.text.Editable;
 import android.text.InputType;
 import android.text.TextUtils;
@@ -45,6 +47,7 @@ import org.mozilla.geckoview.Autocomplete;
 import org.mozilla.geckoview.ContentBlocking;
 import org.mozilla.geckoview.GeckoResult;
 import org.mozilla.geckoview.GeckoSession;
+import org.mozilla.geckoview.GeckoSessionSettings;
 import org.mozilla.geckoview.GeckoView;
 import org.mozilla.geckoview.WebRequestError;
 import org.mozilla.geckoview.WebResponse;
@@ -67,6 +70,7 @@ public class BrowserActivity extends BaseActivity {
     private static final int REQ_FILE = 3101;
     private static final int REQ_PERM = 3102;
     private static final int REQ_NOTIFY = 3103;
+    private static final int REQ_AVATAR = 3104;
 
     private LinearLayout root;
     private LinearLayout topBar;
@@ -127,13 +131,20 @@ public class BrowserActivity extends BaseActivity {
 
     private TextToSpeechHolder tts;
     private boolean speaking;
+    private LinearLayout readBar;
+    private TextView readLabel;
+    private int seenUiEpoch;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         db = Db.get(this);
         blockTotal = Prefs.getInt(this, "block_total", 0);
-        tts = new TextToSpeechHolder(this);
+        seenUiEpoch = Prefs.uiEpoch(this);
+        tts = new TextToSpeechHolder(this, () -> runOnUiThread(() -> {
+            speaking = false;
+            hideReadBar();
+        }));
 
         root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
@@ -161,6 +172,16 @@ public class BrowserActivity extends BaseActivity {
             @Override
             public void onQuickMenu(Db.Quick q) {
                 quickMenu(q);
+            }
+
+            @Override
+            public void onProfile() {
+                showProfileSheet();
+            }
+
+            @Override
+            public void onWeather() {
+                showWeatherSheet();
             }
         });
         homeWrap.addView(home, new FrameLayout.LayoutParams(-1, -1));
@@ -363,6 +384,20 @@ public class BrowserActivity extends BaseActivity {
         loadingVeil = new FrameLayout(this);
         loadingVeil.setBackgroundColor(Ui.bg(this));
         pageWrap.addView(loadingVeil, new FrameLayout.LayoutParams(-1, -1));
+
+        // 朗读状态条：明确显示“正在朗读”，随时可停，避免静音时突然出声还找不到开关
+        readBar = new LinearLayout(this);
+        readBar.setOrientation(LinearLayout.HORIZONTAL);
+        readBar.setGravity(Gravity.CENTER_VERTICAL);
+        readBar.setBackground(Ui.round(Ui.card(this), Ui.dp(this, 24)));
+        readBar.setPadding(Ui.dp(this, 14), Ui.dp(this, 8), Ui.dp(this, 8), Ui.dp(this, 8));
+        readBar.setVisibility(View.GONE);
+        readLabel = Ui.text(this, T.t(this, "正在朗读页面…"), 11.5f, Ui.text(this), false);
+        readBar.addView(readLabel, new LinearLayout.LayoutParams(0, -2, 1f));
+        readBar.addView(Ui.textButton(this, T.t(this, "停止"), true, v -> stopReading()));
+        FrameLayout.LayoutParams rlp = new FrameLayout.LayoutParams(-2, -2, Gravity.BOTTOM | Gravity.CENTER_HORIZONTAL);
+        rlp.bottomMargin = Ui.dp(this, 14);
+        pageWrap.addView(readBar, rlp);
     }
 
     private void buildBottomBar() {
@@ -483,6 +518,9 @@ public class BrowserActivity extends BaseActivity {
                 Tabs.add(this, "", false);
                 Tabs.current = Tabs.list.size() - 1;
             }
+        }
+        for (Tabs.Tab tb : Tabs.list) {
+            if (tb.session != null) bind(tb.session);
         }
         selectTab(Tabs.current);
         loadingVeil.setVisibility(View.GONE);
@@ -843,7 +881,7 @@ public class BrowserActivity extends BaseActivity {
     // ------------------------------------------------------------------ 会委托
 
     private void bind(GeckoSession s) {
-        if (s.getNavigationDelegate() != null) return;
+        // 主题 / 字体重建界面时，旧会话还活着：把委托重新指向新界面，页面内容和历史都不丢
         s.setNavigationDelegate(nav);
         s.setProgressDelegate(progress);
         s.setContentDelegate(content);
@@ -1415,14 +1453,8 @@ public class BrowserActivity extends BaseActivity {
         public void onScrollChanged(GeckoSession session, int x, int y) {
             if (session != gv.getSession()) return;
             pageScrollY = y;
-            if (!Prefs.hideToolbarOnScroll(BrowserActivity.this)) return;
-            if (y > Ui.dp(BrowserActivity.this, 40) && !barsHidden) {
-                barsHidden = true;
-                bottomBar.animate().translationY(bottomBar.getHeight()).alpha(0f).setDuration(160).start();
-            } else if (y <= Ui.dp(BrowserActivity.this, 8) && barsHidden) {
-                barsHidden = false;
-                bottomBar.animate().translationY(0f).alpha(1f).setDuration(160).start();
-            }
+            // 底栏 / 搜索框常显：不再做“滚动隐藏”。以前隐藏只是位移，布局高度仍占着，
+            // 页面底部反而空出一大块，看网页时并没有变清爽。
         }
     };
 
@@ -1751,30 +1783,145 @@ public class BrowserActivity extends BaseActivity {
 
     private void showMenu() {
         List<Ui.SheetItem> items = new ArrayList<>();
-        items.add(new Ui.SheetItem(T.t(this, "新建标签"), "plus", () -> newTab(false), Ui.accent(this)));
-        items.add(new Ui.SheetItem(T.t(this, "无痕标签"), "incognito", () -> newTab(true), Ui.accent(this)));
-        items.add(new Ui.SheetItem(T.t(this, "书签"), "bookmark", () -> openLists(ListsActivity.MODE_MARKS), Ui.accent(this)));
-        items.add(new Ui.SheetItem(T.t(this, "历史"), "history", () -> openLists(ListsActivity.MODE_HISTORY), Ui.accent(this)));
-        items.add(new Ui.SheetItem(T.t(this, "下载"), "download", () -> openLists(ListsActivity.MODE_DOWNLOADS), Ui.accent(this)));
-        items.add(new Ui.SheetItem(T.t(this, "分享"), "share", this::sharePage, Ui.accent(this)));
-        items.add(new Ui.SheetItem(T.t(this, "设置"), "settings", () -> startActivity(new Intent(this, SettingsActivity.class)), Ui.accent(this)));
-        items.add(new Ui.SheetItem(T.t(this, "更多工具"), "more", this::showMoreMenu, 0));
+        items.add(new Ui.SheetItem(T.t(this, "新建标签"), "plus", () -> newTab(false)));
+        items.add(new Ui.SheetItem(T.t(this, "无痕标签"), "incognito", () -> newTab(true)));
+        items.add(new Ui.SheetItem(T.t(this, "书签"), "bookmark", () -> openLists(ListsActivity.MODE_MARKS)));
+        items.add(new Ui.SheetItem(T.t(this, "历史"), "history", () -> openLists(ListsActivity.MODE_HISTORY)));
+        items.add(new Ui.SheetItem(T.t(this, "下载"), "download", () -> openLists(ListsActivity.MODE_DOWNLOADS)));
+        items.add(new Ui.SheetItem(T.t(this, "分享"), "share", this::sharePage));
+        items.add(new Ui.SheetItem(T.t(this, "设置"), "settings", () -> startActivity(new Intent(this, SettingsActivity.class))));
+        items.add(new Ui.SheetItem(T.t(this, "更多工具"), "more", this::showMoreMenu));
         Ui.sheet(this, null, null, items);
     }
 
     private void showMoreMenu() {
         List<Ui.SheetItem> items = new ArrayList<>();
-        items.add(new Ui.SheetItem(T.t(this, "复制链接"), "copy", () -> copy(currentUrl()), 0));
-        items.add(new Ui.SheetItem(T.t(this, "保存 PDF"), "file", this::savePdf, 0));
-        items.add(new Ui.SheetItem(T.t(this, "查看源码"), "code", this::viewSource, 0));
-        items.add(new Ui.SheetItem(T.t(this, "朗读页面"), "speak", this::toggleRead, 0));
-        items.add(new Ui.SheetItem(T.t(this, "页内查找"), "search", () -> showFind(true), 0));
-        items.add(new Ui.SheetItem(T.t(this, "分屏"), "split", this::toggleSplit, 0));
-        items.add(new Ui.SheetItem(T.t(this, "悬浮窗"), "pip", this::enterPip, 0));
-        items.add(new Ui.SheetItem(T.t(this, "拦截统计"), "shield", this::showBlockStats, 0));
-        items.add(new Ui.SheetItem(T.t(this, "网页通知"), "globe", this::showWebNotifications, 0));
-        items.add(new Ui.SheetItem(T.t(this, "密码库"), "user", () -> openLists(ListsActivity.MODE_LOGINS), 0));
-        Ui.sheet(this, T.t(this, "更多工具"), T.t(this, "页面工具都在这里"), items);
+        items.add(new Ui.SheetItem(T.t(this, "复制链接"), "copy", () -> copy(currentUrl())));
+        items.add(new Ui.SheetItem(T.t(this, "保存 PDF"), "file", this::savePdf));
+        items.add(new Ui.SheetItem(T.t(this, "查看源码"), "code", this::viewSource));
+        items.add(new Ui.SheetItem(T.t(this, speaking ? "停止朗读" : "朗读页面"), "speak",
+                this::toggleRead));
+        items.add(new Ui.SheetItem(T.t(this, "回到顶部"), "arrow.up", this::scrollToTop));
+        items.add(new Ui.SheetItem(T.t(this, "页内查找"), "search", () -> showFind(true)));
+        items.add(new Ui.SheetItem(T.t(this, "分屏"), "split", this::toggleSplit));
+        items.add(new Ui.SheetItem(T.t(this, "悬浮窗"), "pip", this::enterPip));
+        items.add(new Ui.SheetItem(T.t(this, "拦截统计"), "shield", this::showBlockStats));
+        items.add(new Ui.SheetItem(T.t(this, "网页通知"), "globe", this::showWebNotifications));
+        items.add(new Ui.SheetItem(T.t(this, "密码库"), "user", () -> openLists(ListsActivity.MODE_LOGINS)));
+        items.add(new Ui.SheetItem(T.t(this, isDesktopUa() ? "手机模式" : "电脑模式"), "globe",
+                this::toggleUaMode));
+        items.add(new Ui.SheetItem(T.t(this, "返回主菜单"), "back", this::showMenu));
+        // 系统返回键回到主菜单，不再整层关掉
+        Ui.sheet(this, T.t(this, "更多工具"), T.t(this, "页面工具都在这里"), items, this::showMenu);
+    }
+
+    /** 首页头像点开即是个人资料面板，改完立刻回显，不用进设置、也不用杀进程。 */
+    private void showProfileSheet() {
+        String name = Prefs.profileName(this);
+        List<Ui.SheetItem> items = new ArrayList<>();
+        items.add(new Ui.SheetItem(T.t(this, "修改昵称"), "user",
+                () -> Ui.prompt(this, T.t(this, "昵称"), name, "",
+                        v -> {
+                            Prefs.setProfileName(this, v == null ? "" : v.trim());
+                            if (home != null) home.refreshProfile();
+                            toast(T.t(this, "昵称已更新"));
+                        })));
+        items.add(new Ui.SheetItem(T.t(this, "更换头像"), "image", this::pickAvatar));
+        items.add(new Ui.SheetItem(T.t(this, "打开设置"), "settings",
+                () -> startActivity(new Intent(this, SettingsActivity.class))));
+        Ui.sheet(this, T.t(this, "个人资料"), T.t(this, "头像昵称实时生效，无需重启"), items);
+    }
+
+    private void pickAvatar() {
+        try {
+            Intent i = new Intent(Intent.ACTION_GET_CONTENT);
+            i.setType("image/*");
+            i.addCategory(Intent.CATEGORY_OPENABLE);
+            startActivityForResult(Intent.createChooser(i, T.t(this, "选择头像")), REQ_AVATAR);
+        } catch (Throwable t) {
+            toast(T.t(this, "无法打开图片选择器"));
+        }
+    }
+
+    /** 首页天气点开：改城市 / 自动定位 / 立即刷新，天气入口不再只藏在设置里。 */
+    private void showWeatherSheet() {
+        String city = Prefs.weatherCity(this);
+        String now = home == null ? "" : home.weatherSummary();
+        List<Ui.SheetItem> items = new ArrayList<>();
+        items.add(new Ui.SheetItem(T.t(this, "设置城市"), "edit",
+                () -> Ui.prompt(this, T.t(this, "天气城市"), city, T.t(this, "例如：保山"),
+                        v -> {
+                            Prefs.setWeatherCity(this, v == null ? "" : v.trim());
+                            Prefs.setBool(this, "weather_on", true);
+                            if (home != null) home.refreshWeather(true);
+                        })));
+        items.add(new Ui.SheetItem(T.t(this, "自动定位"), "globe", () -> {
+            Prefs.setWeatherCity(this, "");
+            Prefs.setBool(this, "weather_on", true);
+            if (home != null) home.refreshWeather(true);
+        }));
+        items.add(new Ui.SheetItem(T.t(this, "立即刷新"), "refresh",
+                () -> {
+                    if (home != null) home.refreshWeather(true);
+                }));
+        Ui.sheet(this, T.t(this, "首页天气"),
+                T.t(this, "当前：") + (TextUtils.isEmpty(now) ? T.t(this, "未获取") : now), items);
+    }
+
+    private boolean isDesktopUa() {
+        return "desktop".equals(Prefs.uaMode(this));
+    }
+
+    /** 页内直接切换手机 / 电脑 UA，当前标签立即按新模式重载。 */
+    private void toggleUaMode() {
+        boolean toDesktop = !isDesktopUa();
+        Prefs.setUaMode(this, toDesktop ? "desktop" : "mobile");
+        Tabs.Tab t = Tabs.cur();
+        if (t != null && t.session != null) {
+            GeckoSessionSettings s = t.session.getSettings();
+            if (!TextUtils.isEmpty(s.getUserAgentOverride())) s.setUserAgentOverride(null);
+            s.setUserAgentMode(toDesktop
+                    ? GeckoSessionSettings.USER_AGENT_MODE_DESKTOP
+                    : GeckoSessionSettings.USER_AGENT_MODE_MOBILE);
+            s.setViewportMode(toDesktop
+                    ? GeckoSessionSettings.VIEWPORT_MODE_DESKTOP
+                    : GeckoSessionSettings.VIEWPORT_MODE_MOBILE);
+            t.session.reload();
+        }
+        toast(T.t(this, toDesktop ? "已切换到电脑模式" : "已切换到手机模式"));
+    }
+
+    /** 一键回到页面顶部：向 GeckoView 派发几次下滑手势，等价于用户自己快速上滑到顶。 */
+    private void scrollToTop() {
+        if (isHomeVisible() || gv == null || gv.getSession() == null) return;
+        final int w = gv.getWidth();
+        final int h = gv.getHeight();
+        if (w <= 0 || h <= 0) return;
+        for (int pass = 0; pass < 3; pass++) {
+            final int p = pass;
+            gv.postDelayed(() -> {
+                long down = SystemClock.uptimeMillis();
+                float x = w / 2f;
+                float y0 = h * 0.18f;
+                float y1 = h * 0.88f;
+                MotionEvent d = MotionEvent.obtain(down, down, MotionEvent.ACTION_DOWN, x, y0, 0);
+                gv.dispatchTouchEvent(d);
+                d.recycle();
+                int steps = 14;
+                for (int i = 1; i <= steps; i++) {
+                    long at = down + i * 11L;
+                    MotionEvent m = MotionEvent.obtain(down, at, MotionEvent.ACTION_MOVE,
+                            x, y0 + (y1 - y0) * i / steps, 0);
+                    gv.dispatchTouchEvent(m);
+                    m.recycle();
+                }
+                long up = down + 180;
+                MotionEvent u = MotionEvent.obtain(down, up, MotionEvent.ACTION_UP, x, y1, 0);
+                gv.dispatchTouchEvent(u);
+                u.recycle();
+            }, p * 260L);
+        }
+        toast(T.t(this, "正在回到顶部"));
     }
 
     private void openLists(int mode) {
@@ -1906,9 +2053,20 @@ public class BrowserActivity extends BaseActivity {
                     os.close();
                     in.close();
                     runOnUiThread(() -> {
-                        toast(T.t(BrowserActivity.this, "已保存到下载目录"));
                         Notify.downloadDone(BrowserActivity.this, 2, name, f.getAbsolutePath(),
                                 "application/pdf", null);
+                        Ui.alert(BrowserActivity.this, T.t(BrowserActivity.this, "PDF 已保存"),
+                                T.t(BrowserActivity.this, "已保存到下载目录：") + "\n" + f.getAbsolutePath(),
+                                T.t(BrowserActivity.this, "打开查看"), () -> {
+                                    try {
+                                        Intent open = Files.openIntent(BrowserActivity.this,
+                                                f.getAbsolutePath(), "application/pdf");
+                                        if (open != null) startActivity(open);
+                                        else toast(T.t(BrowserActivity.this, "没有可打开 PDF 的应用"));
+                                    } catch (Throwable e) {
+                                        toast(T.t(BrowserActivity.this, "没有可打开 PDF 的应用"));
+                                    }
+                                }, T.t(BrowserActivity.this, "关闭"));
                     });
                 } catch (Throwable e) {
                     runOnUiThread(() -> toast(T.t(BrowserActivity.this, "保存失败：") + e));
@@ -1942,12 +2100,17 @@ public class BrowserActivity extends BaseActivity {
         box.setPadding(Ui.dp(this, 14), Ui.dp(this, 12), Ui.dp(this, 14), Ui.dp(this, 10));
         box.addView(Ui.text(this, T.t(this, "页面源码"), 15, Ui.text(this), true));
         ScrollView sv = new ScrollView(this);
-        android.widget.HorizontalScrollView hs = new android.widget.HorizontalScrollView(this);
         TextView code = Ui.text(this, truncate(src, 20000), 10, Ui.sub(this), false);
         code.setTypeface(Typeface.MONOSPACE);
         code.setTextIsSelectable(true);
-        hs.addView(code);
-        sv.addView(hs);
+        // 手机屏窄：源码按屏幕宽度自动换行，不再横向拖来拖去
+        code.setHorizontallyScrolling(false);
+        code.setSingleLine(false);
+        code.setBreakStrategy(android.text.Layout.BREAK_STRATEGY_SIMPLE);
+        code.setHyphenationFrequency(android.text.Layout.HYPHENATION_FREQUENCY_NONE);
+        code.setPadding(Ui.dp(this, 2), Ui.dp(this, 6), Ui.dp(this, 2), Ui.dp(this, 6));
+        sv.addView(code, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
         box.addView(sv, new LinearLayout.LayoutParams(-1, 0, 1f));
         LinearLayout btns = new LinearLayout(this);
         btns.setGravity(Gravity.END);
@@ -1968,9 +2131,7 @@ public class BrowserActivity extends BaseActivity {
 
     private void toggleRead() {
         if (speaking) {
-            tts.stop();
-            speaking = false;
-            toast(T.t(this, "已停止朗读"));
+            stopReading();
             return;
         }
         final String url = currentUrl();
@@ -1992,10 +2153,39 @@ public class BrowserActivity extends BaseActivity {
                     toast(T.t(BrowserActivity.this, "没有找到可朗读的文字"));
                     return;
                 }
-                speaking = true;
-                tts.speak(truncate(body, 12000));
+                AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+                int vol = am == null ? 1 : am.getStreamVolume(AudioManager.STREAM_MUSIC);
+                if (vol <= 0) {
+                    Ui.alert(this, T.t(this, "媒体音量是静音/0"),
+                            T.t(this, "现在开始朗读不会有声音，可能之后突然出声。建议先调高媒体音量。"),
+                            T.t(this, "仍然朗读"), () -> startReading(body),
+                            T.t(this, "取消"));
+                } else {
+                    startReading(body);
+                }
             });
         });
+    }
+
+    private void startReading(String body) {
+        speaking = true;
+        if (readBar != null) {
+            readLabel.setText(T.t(this, "正在朗读页面…"));
+            readBar.setVisibility(View.VISIBLE);
+        }
+        tts.speak(truncate(body, 12000));
+        toast(T.t(this, "开始朗读，可用音量键调节"));
+    }
+
+    private void stopReading() {
+        tts.stop();
+        speaking = false;
+        hideReadBar();
+        toast(T.t(this, "已停止朗读"));
+    }
+
+    private void hideReadBar() {
+        if (readBar != null) readBar.setVisibility(View.GONE);
     }
 
     private void showFind(boolean on) {
@@ -2088,7 +2278,33 @@ public class BrowserActivity extends BaseActivity {
             } else {
                 pf.result.complete(pf.prompt.dismiss());
             }
+        } else if (requestCode == REQ_AVATAR) {
+            if (resultCode != Activity.RESULT_OK || data == null || data.getData() == null) return;
+            copyAvatar(data.getData());
         }
+    }
+
+    private void copyAvatar(Uri uri) {
+        App.io.execute(() -> {
+            try {
+                File out = new File(getFilesDir(), "avatar.img");
+                InputStream in = getContentResolver().openInputStream(uri);
+                OutputStream os = new FileOutputStream(out);
+                byte[] buf = new byte[8192];
+                int r;
+                while ((r = in.read(buf)) > 0) os.write(buf, 0, r);
+                os.close();
+                in.close();
+                String path = out.getAbsolutePath();
+                runOnUiThread(() -> {
+                    Prefs.setAvatarPath(this, path);
+                    if (home != null) home.refreshProfile();
+                    toast(T.t(this, "头像已更新"));
+                });
+            } catch (Throwable t) {
+                runOnUiThread(() -> toast(T.t(this, "头像保存失败")));
+            }
+        });
     }
 
     @Override
@@ -2181,8 +2397,18 @@ public class BrowserActivity extends BaseActivity {
 
     @Override
     protected void onResume() {
+        // 主题 / 语言 / 字体 / 字号改完立即重建界面，保留内核会话与标签，不用杀进程
+        if (seenUiEpoch != Prefs.uiEpoch(this)) {
+            seenUiEpoch = Prefs.uiEpoch(this);
+            recreate();
+            return;
+        }
         super.onResume();
         applyAddrPosition();
+        if (home != null) {
+            home.refreshProfile();
+            home.refreshWeather(true);
+        }
         if (!Tabs.list.isEmpty() && shownTab != Tabs.current) {
             selectTab(Tabs.current);
         }
@@ -2197,7 +2423,16 @@ public class BrowserActivity extends BaseActivity {
             Db.get(this).clearHistory();
         }
         if (tts != null) tts.release();
-        Tabs.closeAll();
+        if (isFinishing()) {
+            Tabs.closeAll();
+        } else {
+            // 主题重建 / 系统回收时保留会话，重建后重新挂到新的 GeckoView 上
+            try {
+                if (gv != null) gv.releaseSession();
+                if (gv2 != null) gv2.releaseSession();
+            } catch (Throwable ignore) {
+            }
+        }
         super.onDestroy();
     }
 
@@ -2352,10 +2587,12 @@ public class BrowserActivity extends BaseActivity {
         private String pending;
         private final Context ctx;
         private final Context ui;
+        private final Runnable onDone;
 
-        TextToSpeechHolder(Context c) {
+        TextToSpeechHolder(Context c, Runnable done) {
             ui = c;
             ctx = c.getApplicationContext();
+            onDone = done;
         }
 
         void speak(String text) {
@@ -2375,8 +2612,25 @@ public class BrowserActivity extends BaseActivity {
                                 || r == android.speech.tts.TextToSpeech.LANG_NOT_SUPPORTED) {
                             engine.setLanguage(Locale.getDefault());
                         }
+                        engine.setOnUtteranceProgressListener(
+                                new android.speech.tts.UtteranceProgressListener() {
+                                    @Override
+                                    public void onStart(String utteranceId) {
+                                    }
+
+                                    @Override
+                                    public void onDone(String utteranceId) {
+                                        if (onDone != null) onDone.run();
+                                    }
+
+                                    @Override
+                                    public void onError(String utteranceId) {
+                                        if (onDone != null) onDone.run();
+                                    }
+                                });
                         startSpeak();
                     } else {
+                        if (onDone != null) onDone.run();
                         Ui.toast(ui, T.t(ui, "系统缺少语音引擎"));
                     }
                 });

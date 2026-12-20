@@ -32,7 +32,7 @@ public class SettingsActivity extends BaseActivity {
     private static final int REQ_TREE = 5003;
     private static final int REQ_RESTORE = 5004;
 
-    public static final String VERSION = "1.0.1";
+    public static final String VERSION = "1.0.2";
     public static final String REPO = "https://github.com/luogen-vip/XingYuBrowser";
 
     private LinearLayout content;
@@ -78,6 +78,7 @@ public class SettingsActivity extends BaseActivity {
                         new String[]{T.t(this, "跟随系统"), T.t(this, "浅色"), T.t(this, "深色")},
                         themeIndex(), idx -> {
                             Prefs.setTheme(this, idx == 0 ? "system" : (idx == 1 ? "light" : "dark"));
+                            Prefs.bumpUiEpoch(this);
                             recreate();
                         }));
         valueRow("globe", T.t(this, "语言"), langName(), null,
@@ -85,12 +86,14 @@ public class SettingsActivity extends BaseActivity {
                         new String[]{"简体中文", "繁體中文", "English", "日本語"}, langIndex(), idx -> {
                             Prefs.setLang(this, idx == 0 ? "zh" : (idx == 1 ? "zh-TW"
                                     : (idx == 2 ? "en" : "ja")));
+                            Prefs.bumpUiEpoch(this);
                             recreate();
                         }));
         valueRow("text", T.t(this, "界面字号"), Prefs.appFontScale(this) + "%", null,
                 () -> Ui.choice(this, T.t(this, "界面字号"),
                         new String[]{"90%", "100%", "110%", "120%"}, scaleIndex(), idx -> {
                             Prefs.setAppFontScale(this, new int[]{90, 100, 110, 120}[idx]);
+                            Prefs.bumpUiEpoch(this);
                             recreate();
                         }));
         valueRow("code", T.t(this, "字体"), fontName(), null,
@@ -103,9 +106,11 @@ public class SettingsActivity extends BaseActivity {
                             } else if (idx == 4) {
                                 Prefs.setFontPath(this, "");
                                 Prefs.setFontPreset(this, "system");
+                                Prefs.bumpUiEpoch(this);
                                 recreate();
                             } else {
                                 Prefs.setFontPreset(this, new String[]{"system", "serif", "mono"}[idx]);
+                                Prefs.bumpUiEpoch(this);
                                 recreate();
                             }
                         }));
@@ -116,10 +121,6 @@ public class SettingsActivity extends BaseActivity {
                             Prefs.setAddrPos(this, idx == 0 ? "top" : "bottom");
                             build();
                         }));
-        switchRow("menu", T.t(this, "滚动隐藏工具栏"), T.t(this, "向下滚动时收起底部工具栏"), 
-                Prefs.hideToolbarOnScroll(this), (sw, v) -> {
-                    Prefs.setBool(this, "hide_toolbar", v);
-                });
         switchRow("split", T.t(this, "滑动切换标签"), T.t(this, "在底部区域左右滑动切换标签"),
                 Prefs.swipeTabs(this), (sw, v) -> Prefs.setBool(this, "swipe_tabs", v));
 
@@ -527,6 +528,7 @@ public class SettingsActivity extends BaseActivity {
         } else if (requestCode == REQ_FONT) {
             copyTo(uri, "custom_font.ttf", path -> {
                 Prefs.setFontPath(this, path);
+                Prefs.bumpUiEpoch(this);
                 recreate();
             });
         } else if (requestCode == REQ_AVATAR) {

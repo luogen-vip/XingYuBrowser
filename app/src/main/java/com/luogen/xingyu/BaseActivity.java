@@ -5,6 +5,7 @@ import android.app.Dialog;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.os.Bundle;
+import android.view.KeyEvent;
 import android.view.View;
 
 import java.util.Locale;
@@ -13,6 +14,8 @@ import java.util.Locale;
 public class BaseActivity extends Activity {
 
     private Dialog dialog;
+    private Runnable sheetBack;
+    private int seenUiEpoch;
 
     @Override
     protected void attachBaseContext(Context newBase) {
@@ -32,6 +35,7 @@ public class BaseActivity extends Activity {
     @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        seenUiEpoch = Prefs.uiEpoch(this);
         Ui.applySystemBars(this);
         getWindow().setBackgroundDrawableResource(android.R.color.transparent);
     }
@@ -43,13 +47,30 @@ public class BaseActivity extends Activity {
     public void showCustomDialog(Dialog d) {
         dismissSheet();
         dialog = d;
+        d.setOnKeyListener((dlg, keyCode, event) -> {
+            if (keyCode == KeyEvent.KEYCODE_BACK && event.getAction() == KeyEvent.ACTION_UP
+                    && sheetBack != null) {
+                Runnable r = sheetBack;
+                sheetBack = null;
+                dismissSheet();
+                if (r != null) r.run();
+                return true;
+            }
+            return false;
+        });
         try {
             d.show();
         } catch (Throwable ignore) {
         }
     }
 
+    /** 二级弹窗的系统返回键行为：设置后按返回会先回到上一级，而不是整层关闭。 */
+    public void setSheetBack(Runnable r) {
+        sheetBack = r;
+    }
+
     public void dismissSheet() {
+        sheetBack = null;
         if (dialog != null) {
             try {
                 if (dialog.isShowing()) dialog.dismiss();
@@ -73,6 +94,11 @@ public class BaseActivity extends Activity {
     protected void onResume() {
         super.onResume();
         Ui.applySystemBars(this);
+        App.refreshAppearance(this);
+        if (seenUiEpoch != Prefs.uiEpoch(this)) {
+            seenUiEpoch = Prefs.uiEpoch(this);
+            recreate();
+        }
     }
 
     protected void paddingStatusBar(View v) {

@@ -3,7 +3,6 @@ package com.luogen.xingyu;
 import com.luogen.xingyu.Ui.IconView;
 
 import android.content.Context;
-import android.content.Intent;
 import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Color;
@@ -28,6 +27,12 @@ public final class HomeView extends LinearLayout {
         void onOpen(String url);
 
         void onQuickMenu(Db.Quick q);
+
+        /** 点击头像 / 问候语：直接改昵称、换头像，不用进设置页。 */
+        void onProfile();
+
+        /** 点击天气：设置城市 / 刷新 / 关闭首页天气。 */
+        void onWeather();
     }
 
     private final Callbacks cb;
@@ -37,6 +42,12 @@ public final class HomeView extends LinearLayout {
     private final TextView weatherText;
     private final TextView greet;
     private final LinearLayout incognitoBar;
+    private final FrameLayout avatarWrap;
+    private final TextView avatarInitial;
+    private final ImageView avatarPhoto;
+    private boolean weatherLoading;
+    private long weatherAt;
+    private String weatherCache;
 
     public HomeView(Context c, Callbacks cb) {
         super(c);
@@ -49,32 +60,17 @@ public final class HomeView extends LinearLayout {
         LinearLayout top = new LinearLayout(c);
         top.setOrientation(HORIZONTAL);
         top.setGravity(Gravity.CENTER_VERTICAL);
-        FrameLayout avatarWrap = new FrameLayout(c);
+        avatarWrap = new FrameLayout(c);
         int av = Ui.dp(c, 38);
         avatarWrap.setLayoutParams(new LinearLayout.LayoutParams(av, av));
         avatarWrap.setBackground(Ui.round(0xFF3B6FE0, av / 2f));
-        TextView initial = Ui.text(c, "", 15, Color.WHITE, true);
-        initial.setGravity(Gravity.CENTER);
-        avatarWrap.addView(initial, new FrameLayout.LayoutParams(-1, -1));
-        ImageView photo = new ImageView(c);
-        photo.setScaleType(ImageView.ScaleType.CENTER_CROP);
-        avatarWrap.addView(photo, new FrameLayout.LayoutParams(-1, -1));
-        String name = Prefs.profileName(c);
-        initial.setText(TextUtils.isEmpty(name) ? "星" : name.substring(0, 1));
-        String avatarPath = Prefs.avatarPath(c);
-        if (!TextUtils.isEmpty(avatarPath)) {
-            Bitmap bm = decode(avatarPath);
-            if (bm != null) {
-                photo.setImageBitmap(bm);
-                photo.setVisibility(VISIBLE);
-            }
-        }
-        avatarWrap.setOnClickListener(v -> {
-            try {
-                c.startActivity(new Intent(c, SettingsActivity.class));
-            } catch (Throwable ignore) {
-            }
-        });
+        avatarInitial = Ui.text(c, "", 15, Color.WHITE, true);
+        avatarInitial.setGravity(Gravity.CENTER);
+        avatarWrap.addView(avatarInitial, new FrameLayout.LayoutParams(-1, -1));
+        avatarPhoto = new ImageView(c);
+        avatarPhoto.setScaleType(ImageView.ScaleType.CENTER_CROP);
+        avatarWrap.addView(avatarPhoto, new FrameLayout.LayoutParams(-1, -1));
+        avatarWrap.setOnClickListener(v -> cb.onProfile());
         top.addView(avatarWrap);
 
         LinearLayout hello = new LinearLayout(c);
@@ -85,14 +81,18 @@ public final class HomeView extends LinearLayout {
         sub.setPadding(0, Ui.dp(c, 2), 0, 0);
         hello.addView(greet);
         hello.addView(sub);
+        hello.setOnClickListener(v -> cb.onProfile());
         top.addView(hello, new LinearLayout.LayoutParams(0, -2, 1f));
 
         weatherChip = new FrameLayout(c);
         weatherChip.setBackground(Ui.round(Ui.pill(c), Ui.dp(c, 14)));
-        weatherChip.setPadding(Ui.dp(c, 9), Ui.dp(c, 5), Ui.dp(c, 10), Ui.dp(c, 5));
-        weatherText = Ui.text(c, "", 10.5f, Ui.sub(c), false);
+        weatherChip.setPadding(Ui.dp(c, 10), Ui.dp(c, 6), Ui.dp(c, 10), Ui.dp(c, 6));
+        weatherText = Ui.text(c, "", 11f, Ui.sub(c), false);
+        weatherText.setSingleLine(true);
+        weatherText.setEllipsize(TextUtils.TruncateAt.END);
+        weatherText.setMaxWidth(Ui.dp(c, 132));
         weatherChip.addView(weatherText, new FrameLayout.LayoutParams(-2, -2));
-        weatherChip.setVisibility(GONE);
+        weatherChip.setOnClickListener(v -> cb.onWeather());
         top.addView(weatherChip);
         addView(top, new LinearLayout.LayoutParams(-1, -2));
 
@@ -152,17 +152,37 @@ public final class HomeView extends LinearLayout {
         recentBox.setOrientation(VERTICAL);
         addView(recentBox, new LinearLayout.LayoutParams(-1, -2));
 
-        TextView foot = Ui.text(c, "星宇浏览器 1.0.0 · Gecko 140", 9.5f, Ui.sub(c), false);
+        TextView foot = Ui.text(c, "星宇浏览器 1.0.2 · Gecko 140", 9.5f, Ui.sub(c), false);
         foot.setPadding(0, Ui.dp(c, 30), 0, 0);
         foot.setAlpha(0.6f);
         addView(foot);
 
-        refreshGreeting();
+        refreshProfile();
         refresh();
     }
 
     public void setIncognito(boolean yes) {
         incognitoBar.setVisibility(yes ? VISIBLE : GONE);
+    }
+
+    /** 昵称 / 头像改动后立即刷新首页，不需要重启应用。 */
+    public void refreshProfile() {
+        Context c = getContext();
+        String name = Prefs.profileName(c);
+        avatarInitial.setText(TextUtils.isEmpty(name) ? "星"
+                : name.substring(0, Math.min(1, name.length())));
+        String avatarPath = Prefs.avatarPath(c);
+        Bitmap bm = TextUtils.isEmpty(avatarPath) ? null : decode(avatarPath);
+        if (bm != null) {
+            avatarPhoto.setImageBitmap(bm);
+            avatarPhoto.setVisibility(VISIBLE);
+            avatarInitial.setVisibility(GONE);
+        } else {
+            avatarPhoto.setImageDrawable(null);
+            avatarPhoto.setVisibility(GONE);
+            avatarInitial.setVisibility(VISIBLE);
+        }
+        refreshGreeting();
     }
 
     public void refreshGreeting() {
@@ -171,6 +191,44 @@ public final class HomeView extends LinearLayout {
         String when = h < 6 ? "凌晨好" : (h < 11 ? "早上好" : (h < 14 ? "中午好" : (h < 18 ? "下午好" : "晚上好")));
         String name = Prefs.profileName(getContext());
         greet.setText(when + (TextUtils.isEmpty(name) ? "" : "，" + name));
+    }
+
+    /** 首页天气：始终占位可见，加载失败也能点进去重试，不再是一片空白。 */
+    public void refreshWeather(boolean force) {
+        Context c = getContext();
+        if (!Prefs.weatherOn(c)) {
+            weatherChip.setVisibility(GONE);
+            return;
+        }
+        weatherChip.setVisibility(VISIBLE);
+        if (!TextUtils.isEmpty(weatherCache)) {
+            weatherText.setText(weatherCache);
+        } else {
+            weatherText.setText(T.t(c, "天气加载中…"));
+        }
+        long now = System.currentTimeMillis();
+        if (weatherLoading) return;
+        if (!force && !TextUtils.isEmpty(weatherCache) && now - weatherAt < 10 * 60 * 1000L) return;
+        weatherLoading = true;
+        App.io.execute(() -> {
+            String w = Net.weather(getContext());
+            post(() -> {
+                weatherLoading = false;
+                if (w != null) {
+                    weatherCache = w;
+                    weatherAt = System.currentTimeMillis();
+                    weatherText.setText(w);
+                } else {
+                    weatherText.setText(T.t(getContext(), "天气获取失败 · 点此重试"));
+                }
+                weatherChip.setVisibility(VISIBLE);
+            });
+        });
+    }
+
+    public String weatherSummary() {
+        String s = weatherText == null ? "" : weatherText.getText().toString();
+        return s;
     }
 
     public void refresh() {
@@ -224,18 +282,7 @@ public final class HomeView extends LinearLayout {
             }
         }
 
-        weatherChip.setVisibility(GONE);
-        if (Prefs.weatherOn(c)) {
-            App.io.execute(() -> {
-                String w = Net.weather(getContext());
-                post(() -> {
-                    if (w != null) {
-                        weatherText.setText(w);
-                        weatherChip.setVisibility(VISIBLE);
-                    }
-                });
-            });
-        }
+        refreshWeather(false);
     }
 
     private View quickCell(Db.Quick q) {

@@ -5,6 +5,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.text.TextUtils;
 
+import org.json.JSONArray;
 import org.json.JSONObject;
 
 import java.io.ByteArrayOutputStream;
@@ -126,26 +127,123 @@ public final class Net {
     }
 
     /** 天气一句话：城市|天气|温度，拿不到返回 null。 */
+    /**
+     * 首页天气。依次尝试多个公开接口，任何一个能通就返回，避免单一源被墙 / 抽风时首页一片空白。
+     * 返回格式：「保山 ☀️ 12°C」。
+     */
     public static String weather(Context c) {
         String city = Prefs.weatherCity(c);
+        String w = weatherWttr(c, city);
+        if (w != null) return w;
+        w = weatherVvhan(c, city);
+        if (w != null) return w;
+        w = weatherOioweb(c, city);
+        if (w != null) return w;
+        return weatherOpenMeteo(c, city);
+    }
+
+    private static String weatherWttr(Context c, String city) {
         try {
-            String url;
-            if (TextUtils.isEmpty(city)) {
-                url = "https://wttr.in/?format=%l|%c|%t&lang=zh";
-            } else {
-                url = "https://wttr.in/" + URLEncoder.encode(city, "UTF-8") + "?format=%l|%c|%t&lang=zh";
-            }
+            String url = TextUtils.isEmpty(city)
+                    ? "https://wttr.in/?format=%l|%c|%t&lang=zh"
+                    : "https://wttr.in/" + URLEncoder.encode(city, "UTF-8") + "?format=%l|%c|%t&lang=zh";
             String raw = get(c, url).trim();
-            if (TextUtils.isEmpty(raw) || raw.startsWith("<")) return null;
+            if (TextUtils.isEmpty(raw) || raw.startsWith("<") || raw.contains("Unknown location")) return null;
             String[] parts = raw.split("\\|");
             if (parts.length < 3) return raw;
-            String where = parts[0].trim();
-            String cond = parts[1].trim();
-            String temp = parts[2].trim().replace("+", "");
-            return where + " " + cond + " " + temp;
+            return parts[0].trim() + " " + parts[1].trim() + " " + parts[2].trim().replace("+", "");
         } catch (Throwable t) {
             return null;
         }
+    }
+
+    private static String weatherVvhan(Context c, String city) {
+        try {
+            String url = TextUtils.isEmpty(city)
+                    ? "https://api.vvhan.com/api/weather"
+                    : "https://api.vvhan.com/api/weather?city=" + URLEncoder.encode(city, "UTF-8");
+            JSONObject o = new JSONObject(get(c, url));
+            JSONObject d = o.optJSONObject("data");
+            if (d == null) d = o;
+            String temp = first(d, "tem", "temp", "temperature", "tem1");
+            String wea = first(d, "wea", "weather", "type");
+            String where = first(d, "city", "cityname", "area");
+            if (TextUtils.isEmpty(temp)) return null;
+            return (TextUtils.isEmpty(where) ? (TextUtils.isEmpty(city) ? "本地" : city) : where)
+                    + " " + (TextUtils.isEmpty(wea) ? "" : wea + " ") + temp;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static String weatherOioweb(Context c, String city) {
+        try {
+            String url = TextUtils.isEmpty(city)
+                    ? "https://api.oioweb.cn/api/weather/weather"
+                    : "https://api.oioweb.cn/api/weather/weather?city=" + URLEncoder.encode(city, "UTF-8");
+            JSONObject o = new JSONObject(get(c, url));
+            JSONObject d = o.optJSONObject("data");
+            if (d == null) d = o.optJSONObject("result");
+            if (d == null) d = o;
+            String temp = first(d, "temp", "temperature", "tem", "wendu");
+            String wea = first(d, "weather", "wea", "type", "tianqi");
+            String where = first(d, "city", "cityname", "area", "name");
+            if (TextUtils.isEmpty(temp)) return null;
+            return (TextUtils.isEmpty(where) ? (TextUtils.isEmpty(city) ? "本地" : city) : where)
+                    + " " + (TextUtils.isEmpty(wea) ? "" : wea + " ") + temp + "°C";
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    /** 无 key、全球可用的 open-meteo：先地理编码城市，再取当前温度与天气码。 */
+    private static String weatherOpenMeteo(Context c, String city) {
+        try {
+            String name = TextUtils.isEmpty(city) ? "北京" : city;
+            if (!name.endsWith("市") && !name.endsWith("区") && !name.endsWith("县")) name = name + "市";
+            String g = get(c, "https://geocoding-api.open-meteo.com/v1/search?name="
+                    + URLEncoder.encode(name, "UTF-8")
+                    + "&count=1&language=zh&format=json&countryCode=CN");
+            JSONArray arr = new JSONObject(g).optJSONArray("results");
+            if (arr == null || arr.length() == 0) return null;
+            JSONObject geo = arr.getJSONObject(0);
+            String where = geo.optString("name", name);
+            double lat = geo.optDouble("latitude");
+            double lon = geo.optDouble("longitude");
+            String f = get(c, "https://api.open-meteo.com/v1/forecast?latitude=" + lat
+                    + "&longitude=" + lon + "&current=temperature_2m,weather_code&timezone=auto");
+            JSONObject cur = new JSONObject(f).optJSONObject("current");
+            if (cur == null) return null;
+            double temp = cur.optDouble("temperature_2m", Double.NaN);
+            if (Double.isNaN(temp)) return null;
+            int code = cur.optInt("weather_code", -1);
+            return where + " " + weatherCodeText(code) + " " + Math.round(temp) + "°C";
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static String first(JSONObject o, String... keys) {
+        if (o == null) return "";
+        for (String k : keys) {
+            String v = o.optString(k, "");
+            if (!TextUtils.isEmpty(v) && !"null".equals(v)) return v;
+        }
+        return "";
+    }
+
+    private static String weatherCodeText(int code) {
+        if (code == 0) return "晴";
+        if (code <= 2) return "多云";
+        if (code == 3) return "阴";
+        if (code == 45 || code == 48) return "雾";
+        if (code >= 51 && code <= 57) return "毛毛雨";
+        if (code >= 61 && code <= 67) return "雨";
+        if (code >= 71 && code <= 77) return "雪";
+        if (code >= 80 && code <= 82) return "阵雨";
+        if (code == 85 || code == 86) return "阵雪";
+        if (code >= 95) return "雷雨";
+        return "";
     }
 
     public static String textOfHtml(String html) {

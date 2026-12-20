@@ -62,4 +62,15 @@ public class App extends android.app.Application {
     public static boolean runtimeReady() {
         return runtime != null;
     }
+
+    /** 主题 / 网页字号改完立即作用到已启动的内核，不用重启应用。 */
+    public static void refreshAppearance(Context c) {
+        if (runtime == null) return;
+        try {
+            runtime.getSettings().setPreferredColorScheme(Ui.isDark(c)
+                    ? GeckoRuntimeSettings.COLOR_SCHEME_DARK : GeckoRuntimeSettings.COLOR_SCHEME_LIGHT);
+            runtime.getSettings().setFontSizeFactor(Prefs.textZoom(c) / 100f);
+        } catch (Throwable ignore) {
+        }
+    }
 }
