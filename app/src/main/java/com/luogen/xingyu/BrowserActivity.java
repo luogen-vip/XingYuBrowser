@@ -1481,6 +1481,8 @@ public class BrowserActivity extends BaseActivity {
         if (e == null) return;
         List<Ui.SheetItem> items = new ArrayList<>();
         if (e.type == GeckoSession.ContentDelegate.ContextElement.TYPE_IMAGE && e.srcUri != null) {
+            items.add(new Ui.SheetItem(T.t(this, "查看图片"), "image",
+                    () -> openViewer(e.srcUri, ViewerActivity.guessMime(e.srcUri)), 0));
             items.add(new Ui.SheetItem(T.t(this, "保存图片"), "download",
                     () -> downloadImage(e.srcUri), 0));
             items.add(new Ui.SheetItem(T.t(this, "复制图片地址"), "link", () -> copy(e.srcUri), 0));
@@ -1556,6 +1558,12 @@ public class BrowserActivity extends BaseActivity {
                 size = Long.parseLong(cl.trim());
             } catch (Throwable ignore) {
             }
+        }
+        boolean attachment = cd != null && cd.toLowerCase().contains("attachment");
+        if (!attachment && (mime.startsWith("image/") || mime.startsWith("video/")
+                || mime.startsWith("audio/"))) {
+            openViewer(url, mime);
+            return;
         }
         String sizeText = size > 0 ? Hosts.humanSize(size) : T.t(this, "大小未知");
         boolean apk = Notify.isApk(mime, name);
