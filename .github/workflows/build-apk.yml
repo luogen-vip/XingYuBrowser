@@ -37,7 +37,7 @@ jobs:
           path: |
             ~/.gradle/caches/modules-2/files-2.1/org.mozilla.geckoview
             ~/.gradle/caches/modules-2/files-2.1/org.mozilla.geckoview.geckoview
-          key: geckoview-162.0.20261214154921
+          key: geckoview-140.0.20250707120347
 
       - name: 编译 Release APK
         run: gradle :app:assembleRelease --no-daemon --stacktrace --build-cache
