@@ -70,6 +70,13 @@ public class App extends android.app.Application {
             runtime.getSettings().setPreferredColorScheme(Ui.isDark(c)
                     ? GeckoRuntimeSettings.COLOR_SCHEME_DARK : GeckoRuntimeSettings.COLOR_SCHEME_LIGHT);
             runtime.getSettings().setFontSizeFactor(Prefs.textZoom(c) / 100f);
+            runtime.getSettings().setJavaScriptEnabled(Prefs.jsEnabled(c));
+            ContentBlocking.Settings cb = runtime.getSettings().getContentBlocking();
+            cb.setEnhancedTrackingProtectionLevel(Prefs.adblock(c)
+                    ? ContentBlocking.EtpLevel.STRICT : ContentBlocking.EtpLevel.NONE);
+            cb.setCookieBehavior(Prefs.thirdPartyCookies(c)
+                    ? ContentBlocking.CookieBehavior.ACCEPT_ALL
+                    : ContentBlocking.CookieBehavior.ACCEPT_NON_TRACKERS);
         } catch (Throwable ignore) {
         }
     }

@@ -152,7 +152,7 @@ public final class HomeView extends LinearLayout {
         recentBox.setOrientation(VERTICAL);
         addView(recentBox, new LinearLayout.LayoutParams(-1, -2));
 
-        TextView foot = Ui.text(c, "星宇浏览器 1.0.2 · Gecko 140", 9.5f, Ui.sub(c), false);
+        TextView foot = Ui.text(c, "星宇浏览器 1.0.3 · Gecko 140", 9.5f, Ui.sub(c), false);
         foot.setPadding(0, Ui.dp(c, 30), 0, 0);
         foot.setAlpha(0.6f);
         addView(foot);
